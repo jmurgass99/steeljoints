@@ -12,6 +12,9 @@
 - `BoltGroupICR` con `solver="auto"` y grupo asimétrico: el resultado no estaba en equilibrio (C hasta un 4 % alto); ahora usa Newton 2D, que necesita el extra `numeric`.
 - `codes.nsr10_f2`: con rosca excluida usaba 0,563·Fu; ahora la Tabla F.2.10.3-2 (A307 188, A325-X 457, A490-X 579 MPa).
 - Extra `memos`: `handcalcs<2`, porque la 2.x quitó `handcalcs.decorator`. Sin handcalcs, `memos.rbs_aisc358` y el puente con seismodyn calculan igual, sin texto LaTeX.
+- `ClipAngle.angle_block_shear`: el área a tracción iba hacia el talón y crecía con el ala; ahora va al borde libre, (Leh − dh/2)·t, como `ShearTab` (692 → 555 kN con los valores por defecto). `edge_dist_h` queda definido como distancia al borde libre y el DXF dibuja los pernos ahí, no en el centro del ala.
+- `PanelZone.required_doubler` devolvía el tope de 50 mm como solución aunque no bastara; ahora `is_sufficient=False` y espesores None. La demanda se toma en valor absoluto (con momentos negativos la utilización salía negativa y cumplía) y db ≤ tf se rechaza en vez de dar demanda 0.
+- `services.splice` y `/api/connections/splice` aceptan `eccentricity_mm`, y la API también los pernos del alma; si Vu no se comprueba o la excentricidad es supuesta, una nota lo dice.
 - `docs/LIMITACIONES.md` afirmaba que NSR-10 usa 48 ksi para A325-N; la norma da 372 MPa.
 
 ## 1.2.0 — 2026-11-01

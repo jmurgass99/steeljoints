@@ -111,6 +111,12 @@ class SplicePayload(BaseModel):
     Vu_kN: float = Field(..., ge=0)
     flange_plate_t_mm: float = 10.0
     flange_plate_b_mm: float = 200.0
+    n_bolts_web: int = Field(0, ge=0, description="Pernos del alma en dos líneas (par). 0 = Vu no se comprueba")
+    pitch_mm: float = Field(75.0, gt=0)
+    gauge_mm: float = Field(100.0, gt=0)
+    bolt_capacity_kN: float = Field(80.0, gt=0)
+    eccentricity_mm: float | None = Field(
+        None, ge=0, description="Del cortante al centroide del grupo. Omitida = 1,5·paso, supuesta, sin norma")
 
 
 class ClipAnglePayload(BaseModel):
@@ -279,7 +285,9 @@ def api_panel_zone(payload: PanelZonePayload):
 def api_splice(payload: SplicePayload):
     try:
         res = splice.design_splice(splice.SpliceInput(**payload.model_dump()))
-        return {"Mn_kNm": res.Mn_kNm, "DCR": res.DCR, "notes": res.notes}
+        return {"Mn_kNm": res.Mn_kNm, "DCR": res.DCR,
+                "bolt_demand_max_kN": res.bolt_demand_max_kN, "bolt_dcr": res.bolt_dcr,
+                "notes": res.notes}
     except Exception as exc:
         raise HTTPException(400, str(exc))
 

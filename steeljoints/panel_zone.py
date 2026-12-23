@@ -24,6 +24,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from .exceptions import GeometryError
+
 
 # ----------------------------------------------------------------------
 # API funcional alterna (SI units, AISC §J10.6) — añadida en v1.2
@@ -154,13 +156,16 @@ class PanelZone:
     # ------------------------------------------------------------------
     def panel_demand_kN(self) -> float:
         """
-        Vu_panel = (Mu_L + Mu_R) / (db - tf) - Vu_col   [kN]
+        Vu_panel = |(Mu_L + Mu_R) / (db - tf) - Vu_col|   [kN]
+
+        En valor absoluto: invertir los momentos invierte el cortante, no lo quita. Vu_col
+        lleva el signo que corresponde a momentos positivos.
         Aproximación común (AISC Seismic Design Manual).
         """
         arm_m = (self.db_mm - self.tf_b_mm) / 1000.0
         if arm_m <= 0:
-            return 0.0
-        return (self.Mu_left_kNm + self.Mu_right_kNm) / arm_m - self.Vu_col_kN
+            raise GeometryError(f"db - tf = {arm_m * 1000.0:.1f} mm: no hay brazo entre alas")
+        return abs((self.Mu_left_kNm + self.Mu_right_kNm) / arm_m - self.Vu_col_kN)
 
     def _Rn_N(self, tw_eff_mm: float) -> float:
         Fy = self.Fy_col_MPa
@@ -192,7 +197,8 @@ class PanelZone:
     def required_doubler(self, tol_mm: float = 0.1, t_max_mm: float = 50.0) -> dict:
         """
         Calcula el espesor de doubler plate requerido (si φRn < Vu_panel).
-        Búsqueda lineal en t_dp ∈ [0, t_max_mm].
+        Bisección en t_dp ∈ [0, t_max_mm]. Si ni t_max_mm basta, ``is_sufficient`` es False y los
+        espesores son None: t_max_mm es el tope de búsqueda, no una solución.
         """
         Vu = self.panel_demand_kN() * 1000.0  # N
         Rn0 = self._Rn_N(self.tw_c_mm)
@@ -202,6 +208,21 @@ class PanelZone:
                 "Vu_panel_kN": round(Vu / 1000.0, 3),
                 "phi_Rn_kN": round(self.phi * Rn0 / 1000.0, 3),
                 "t_doubler_mm": 0.0,
+                "is_sufficient": True,
+            }
+        phi_Rn_max = self.phi * self._Rn_N(self.tw_c_mm + t_max_mm)
+        if phi_Rn_max < Vu:
+            return {
+                "needs_doubler": True,
+                "is_sufficient": False,
+                "Vu_panel_kN": round(Vu / 1000.0, 3),
+                "phi_Rn_no_doubler_kN": round(self.phi * Rn0 / 1000.0, 3),
+                "phi_Rn_with_doubler_kN": round(phi_Rn_max / 1000.0, 3),
+                "t_doubler_mm": None,
+                "t_doubler_min_stability_mm": None,
+                "t_doubler_governing_mm": None,
+                "motivo": (f"con {t_max_mm:g} mm de refuerzo φRn = {phi_Rn_max / 1000.0:.0f} kN < "
+                           f"{Vu / 1000.0:.0f} kN: hace falta otro pilar"),
             }
         # Bisección
         lo, hi = 0.0, t_max_mm
@@ -222,6 +243,7 @@ class PanelZone:
         t_min_stability = (dz + wz) / 90.0
         return {
             "needs_doubler": True,
+            "is_sufficient": True,
             "Vu_panel_kN": round(Vu / 1000.0, 3),
             "phi_Rn_no_doubler_kN": round(self.phi * Rn0 / 1000.0, 3),
             "phi_Rn_with_doubler_kN": round(self.phi * Rn_new / 1000.0, 3),

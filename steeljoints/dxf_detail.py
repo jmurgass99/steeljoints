@@ -200,7 +200,7 @@ def clip_angle_dxf(clip: Any, path: str) -> str:
     # Vista frontal (elevación), debajo, con pernos
     y_off = -L - 30
     _draw_rect(msp, 0, y_off, L, h, layer="STEEL")
-    x_b = L / 2.0
+    x_b = L - clip.edge_dist_h      # mismo eje que comprueba ClipAngle.angle_block_shear
     for i in range(clip.n_bolts):
         y_b = y_off + clip.edge_dist_v + i * clip.bolt_spacing
         _draw_bolt(msp, x_b, y_b, clip.bolt_diameter)

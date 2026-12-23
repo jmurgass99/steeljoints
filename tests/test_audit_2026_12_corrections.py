@@ -186,3 +186,86 @@ def test_rbs_memo_computes_without_handcalcs():
     assert out.returncode == 0, out.stderr[-500:]
     z = 3.67e6 - 2 * 40 * 19.6 * (612 - 19.6)
     assert float(out.stdout) == pytest.approx(1.15 * 1.1 * 345 * z / 1e6)
+
+
+class TestClipAngleBlockShear:
+    """2L 100 x 100 x 9,5 A36 (Fy 248, Fu 400), 3 pernos de 19,05 (dh = 21,05), Leh = 38 al borde libre."""
+
+    def test_by_hand(self):
+        """Agv = 188·9,5; Anv = (188 − 2,5·21,05)·9,5; Ant = (38 − 10,525)·9,5."""
+        from steeljoints.clip_angle import ClipAngle
+        agv, anv, ant = 188 * 9.5, (188 - 2.5 * 21.05) * 9.5, (38 - 21.05 / 2) * 9.5
+        rn = min(0.6 * 400 * anv, 0.6 * 248 * agv) + 400 * ant
+        assert ClipAngle(Vu=250.0).angle_block_shear()["phi_Rn_kN"] == pytest.approx(2 * 0.75 * rn / 1e3, abs=0.01)
+
+    def test_a_longer_leg_does_not_add_tension_area(self):
+        """Con el mismo Leh, alargar el ala solo aleja el talon: el bloque no cambia."""
+        from steeljoints.clip_angle import ClipAngle
+        short, long = (ClipAngle(Vu=250.0, angle_leg=leg).angle_block_shear()["phi_Rn_kN"] for leg in (90.0, 150.0))
+        assert short == long
+
+    def test_drawing_places_the_bolts_at_the_checked_edge_distance(self, tmp_path):
+        ezdxf = pytest.importorskip("ezdxf")
+        from steeljoints import dxf_detail
+        from steeljoints.clip_angle import ClipAngle
+        path = dxf_detail.clip_angle_dxf(ClipAngle(Vu=250.0), str(tmp_path / "a.dxf"))
+        xs = {round(c.dxf.center.x, 3) for c in ezdxf.readfile(path).modelspace().query("CIRCLE")}
+        assert xs == {62.0}
+
+
+class TestPanelZoneDoubler:
+    KW = dict(Vu_col_kN=0.0, Pr_kN=0.0, Py_kN=13000.0, db_mm=600.0, bf_b_mm=228.0, tf_b_mm=20.0,
+              dc_mm=400.0, tw_c_mm=13.0, bcf_mm=400.0, tcf_mm=24.0)
+
+    def _pz(self, left, right=0.0, **kw):
+        from steeljoints.panel_zone import PanelZone
+        return PanelZone(Mu_left_kNm=left, Mu_right_kNm=right, **{**self.KW, **kw})
+
+    def test_insufficient_maximum_is_not_a_solution(self):
+        """V = 5800/0,58 = 10000 kN; con 50 mm, 0,9·0,6·345·400·63 = 4695 kN. Antes: «50 mm»."""
+        r = self._pz(5800.0).required_doubler()
+        assert r["is_sufficient"] is False
+        assert r["t_doubler_mm"] is None and r["t_doubler_governing_mm"] is None
+        assert r["phi_Rn_with_doubler_kN"] == pytest.approx(0.9 * 0.6 * 345 * 400 * 63 / 1e3)
+
+    def test_sufficient_plate_by_hand(self):
+        """V = 1160/0,58 = 2000 kN -> tw total = 2000e3/(0,9·0,6·345·400) = 26,84; refuerzo 13,84 mm."""
+        r = self._pz(1160.0).required_doubler()
+        assert r["is_sufficient"] is True
+        assert r["t_doubler_mm"] == pytest.approx(2000e3 / (0.9 * 0.6 * 345 * 400) - 13, abs=0.11)
+
+    def test_reversed_moments_are_the_same_demand(self):
+        """Invertir el sentido del sismo no quita el cortante del panel. Antes: utilizacion negativa, OK."""
+        pos, neg = self._pz(1160.0).design(), self._pz(-1160.0).design()
+        assert neg["utilization"] == pytest.approx(pos["utilization"])
+        assert neg["is_ok"] is False
+
+    def test_impossible_lever_arm_is_rejected(self):
+        """db <= tf daba demanda 0 y «cumple»."""
+        with pytest.raises(ValueError):
+            self._pz(1160.0, tf_b_mm=600.0).design()
+
+
+class TestSpliceServiceEccentricity:
+    def test_service_uses_the_given_eccentricity(self):
+        """2x2, paso 75, gramil 100, V=400, e=200: Fx = 80000·37,5/15625 = 192; Fy = 100 + 80000·50/15625 = 356."""
+        from steeljoints.services.splice import SpliceInput, design_splice
+        r = design_splice(SpliceInput(Mu_kNm=0.0, Vu_kN=400.0, n_bolts_web=4, eccentricity_mm=200.0,
+                                      bolt_capacity_kN=500.0))
+        assert r.bolt_demand_max_kN == pytest.approx(hypot(192.0, 356.0), abs=0.01)
+
+    def test_assumed_eccentricity_is_declared(self):
+        from steeljoints.services.splice import SpliceInput, design_splice
+        r = design_splice(SpliceInput(Mu_kNm=0.0, Vu_kN=400.0, n_bolts_web=4))
+        assert any("supuesta" in n for n in r.notes)
+
+    def test_http_checks_the_web_bolts(self):
+        """La API aceptaba Vu y no comprobaba nada con el."""
+        pytest.importorskip("fastapi")
+        pytest.importorskip("httpx")
+        from fastapi.testclient import TestClient
+        from steeljoints.api.app import app
+        body = dict(Mu_kNm=0.0, Vu_kN=400.0, n_bolts_web=4, eccentricity_mm=200.0, bolt_capacity_kN=200.0)
+        d = TestClient(app).post("/api/connections/splice", json=body).json()
+        assert d["bolt_demand_max_kN"] == pytest.approx(hypot(192.0, 356.0), abs=0.01)
+        assert d["DCR"] == pytest.approx(hypot(192.0, 356.0) / 200, abs=0.01)
