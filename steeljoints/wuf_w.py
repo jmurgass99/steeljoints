@@ -43,9 +43,11 @@ def design_wuf_w(inp: WUFWInput, beam_length_m: float = 6.0,
                   Lp_distance_m: float | None = None) -> WUFWResult:
     """Diseño WUF-W según AISC 358 §8 + AISC 341 §E3.
 
-    Mpr = C_pr · R_y · Z_x · F_y    con C_pr = 1.15, R_y = 1.1 (A992)
+    Mpr = C_pr · R_y · Z_x · F_y    con C_pr = 1.4, R_y = 1.1 (A992)
+
+    C_pr = 1.4 es propio de WUF-W (AISC 358-16; fuente secundaria, sin contrastar con 358-22).
     """
-    Cpr = 1.15
+    Cpr = 1.4
     Ry = 1.10
     Mpr = Cpr * Ry * inp.beam_Zx_mm3 * inp.beam_Fy_MPa / 1e6  # kN·m
 

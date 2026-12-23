@@ -26,7 +26,7 @@ viga W21x62 de los tests del paquete:
 CONTRATO QUE FIJA ESTE FICHERO:
 
 * Momento: MISSING/ZERO -> NO_CALCULADO, INVALID -> REQUIERE_REVISION,
-  POSITIVE -> |Mu|/M_pr (misma `_demanda` y misma convencion de signos que RBS).
+  POSITIVE -> |Mu|/(0,9 Fy Zx) (hasta la 1.2, |Mu|/M_pr: M_pr es demanda, no resistencia; misma `_demanda` y misma convencion de signos que RBS).
 * Columna: sin defaults. Sin columna no hay SCWB ni zona de panel -> NO_CALCULADO
   con los campos nombrados en `missing_inputs`; `scwb_ratio`/`pz_DCR` = None.
 * SCWB con axil: `M*pc = Zc*Fyc*(1 - Pu/Py)` (AISC 341 E3-1, con Ag = Py/Fy). Sin
@@ -57,8 +57,9 @@ REVISION = CalculationStatus.REQUIERE_REVISION
 VIGA = dict(beam_d_mm=533.0, beam_bf_mm=209.0, beam_tf_mm=15.6, beam_tw_mm=10.2,
             beam_Zx_mm3=2_350_000.0, beam_Fy_MPa=345.0, beam_Fu_MPa=450.0,
             beam_length_m=7.0)
-#: Columna con alma suficiente para que la zona de panel cumpla (tw = 25 mm).
-COLUMNA = dict(col_d_mm=381.0, col_bf_mm=394.0, col_tf_mm=30.2, col_tw_mm=25.0,
+#: Columna con alma suficiente para que la zona de panel cumpla. Con Cpr = 1,4 la demanda es
+#: 1,4·1,1·345·2,35/0,5174 = 2413 kN; tw = 25 mm (valido con 1,15) da phiVn = 2151 kN y no llega.
+COLUMNA = dict(col_d_mm=381.0, col_bf_mm=394.0, col_tf_mm=30.2, col_tw_mm=30.0,
                col_Zx_mm3=4_700_000.0, col_Fy_MPa=345.0)
 #: Axil de columna declarado: Pu/Py = 0.125 -> reduce M*pc un 12.5 %.
 AXIL = dict(Pu_col_kN=1000.0, Py_col_kN=8000.0)
@@ -75,7 +76,7 @@ def test_un_momento_negativo_grande_falla() -> None:
     r = _wuf(Mu_demand_kNm=-3000.0)
 
     assert r.calculation_status is FALLA, (r.DCR, r.status, r.notes)
-    assert r.DCR == pytest.approx(3000.0 / r.M_pr_kNm)
+    assert r.DCR == pytest.approx(3000.0 / (0.9 * 345.0 * 2.35))
     assert r.status == "NG"
 
 

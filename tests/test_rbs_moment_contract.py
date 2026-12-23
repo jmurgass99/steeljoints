@@ -37,7 +37,12 @@ CONTRATO QUE FIJA ESTE FICHERO (los cuatro estados de la demanda):
                                       manda sin haberlo medido. Mismo criterio
                                       que `welds.py` (`demand_present = Mu != 0`).
     INVALID   NaN / +inf / -inf    -> REQUIERE_REVISION, DCR no se publica
-    POSITIVE  |Mu| finito > 0      -> DCR = |Mu| / M_f, CUMPLE <= 1 < FALLA
+    POSITIVE  |Mu| finito > 0      -> DCR = |Mu| / (0,9 Fy Z_RBS), CUMPLE <= 1 < FALLA
+
+CAMBIO DE CRITERIO (auditoria de diciembre de 2026): hasta la version 1.2 el DCR era
+|Mu| / M_f, y este fichero lo fijaba. M_f es la demanda por capacidad que llega a la cara
+de la columna, no una resistencia (AISC 358 exige Mf <= phi_d Mpe); esa comprobacion se
+publica aparte en DCR_face. Las resistencias esperadas se calculan aqui a mano (`PHI_MN`).
 
 CONVENCION DE SIGNOS (documentada, no supuesta): la RBS recorta LAS DOS alas
 (`Z_RBS = Z_x - 2*c*t_f*(d - t_f)`), asi que su capacidad es la misma para momento
@@ -63,6 +68,9 @@ from steeljoints.integration.seismodyn_bridge import (
     verify_connections_vs_demand,
 )
 from steeljoints.services import rbs
+
+#: 0,9 Fy Z_RBS [kN.m] a mano: Zx = 3,05e6, c = 45, tf = 17,3, d = 608, Fy = 345.
+PHI_MN = 0.9 * 345.0 * (3_050_000.0 - 2 * 45.0 * 17.3 * (608.0 - 17.3)) / 1e6
 
 CUMPLE = CalculationStatus.CALCULADO_CUMPLE
 FALLA = CalculationStatus.CALCULADO_FALLA
@@ -98,9 +106,9 @@ def test_un_momento_negativo_mayor_que_la_capacidad_no_firma() -> None:
 
     assert r.calculation_status is FALLA, (
         f"DCR={r.DCR} status={r.status} {r.calculation_status}: un momento de "
-        f"-2000 kN.m contra M_f={r.M_f_kNm:.1f} se publico como conforme")
+        f"-2000 kN.m contra phi Mn={PHI_MN:.1f} se publico como conforme")
     assert r.status == "NG"
-    assert r.DCR == pytest.approx(2000.0 / r.M_f_kNm)
+    assert r.DCR == pytest.approx(2000.0 / PHI_MN)
 
 
 def test_sin_momento_de_demanda_no_hay_veredicto() -> None:
@@ -152,7 +160,9 @@ def test_la_matriz_completa_del_momento() -> None:
         (math.inf,  REVISION),
         (-math.inf, REVISION),
         (400.0,     CUMPLE),
-        (1077.0,    CUMPLE),      # justo por debajo de M_f = 1077.2
+        (PHI_MN - 1, CUMPLE),     # justo por debajo de 0,9 Fy Z_RBS
+        (PHI_MN + 1, FALLA),
+        (1077.0,    FALLA),       # supera Fy Zx = 1052 de la viga sin recortar; antes CUMPLE
         (2000.0,    FALLA),
     ]
     filas, malos = [], []
@@ -210,7 +220,7 @@ def test_un_momento_valido_por_debajo_de_la_capacidad_firma() -> None:
 
     assert r.calculation_status is CUMPLE
     assert r.status == "OK"
-    assert r.DCR == pytest.approx(400.0 / r.M_f_kNm)
+    assert r.DCR == pytest.approx(400.0 / PHI_MN)
     assert not r.missing_inputs
 
 
@@ -292,13 +302,13 @@ def test_http_momento_valido_firma_y_conserva_los_campos(client) -> None:
 # EL CASO: bridge seismodyn (JmWorkbench lo invoca como paso `funcion`)
 # --------------------------------------------------------------------------- #
 def test_bridge_momento_negativo_grande_no_es_safe() -> None:
-    """util = M_Ed / M_pr = -2.15 <= 1.0 era True: firmaba por el signo."""
+    """util = M_Ed / M_pr = -2.15 <= 1.0 (criterio antiguo) era True: firmaba por el signo."""
     rep, row = _bridge(-2000.0)
 
     assert row.is_safe is False, f"util={row.utilization_ratio}: firmo por el signo"
     assert row.calculation_status is FALLA
     assert (rep.n_safe, rep.n_unsafe) == (0, 1)
-    assert row.utilization_ratio == pytest.approx(2000.0 / row.M_pr_capacity_kNm)
+    assert row.utilization_ratio == pytest.approx(2000.0 / PHI_MN)
 
 
 def test_bridge_momento_cero_no_es_safe() -> None:

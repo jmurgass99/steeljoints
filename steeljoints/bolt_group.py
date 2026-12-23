@@ -352,13 +352,19 @@ class BoltGroupICR:
     def _is_aligned_with_axis(self, tol_deg: float = 1e-3) -> bool:
         """
         True si la carga aplicada está alineada con un eje cardinal
-        (load_angle ≈ 0°, 90°, 180°, 270°). En ese caso la bisección 1D
-        es exacta y preferible (más estable y rápida).
+        (load_angle ≈ 0°, 90°, 180°, 270°). La bisección 1D es entonces exacta
+        si además el grupo es simétrico; `solve` lo comprueba con el equilibrio.
         """
         from math import radians, sin, cos
         ang = radians(self.load_angle_deg)
         s, c = sin(ang), cos(ang)
         return abs(s) < tol_deg or abs(c) < tol_deg
+
+    def _sin_resultante_transversal(self, info: dict, rtol: float = 1e-3) -> bool:
+        """True si las fuerzas de los pernos no tienen resultante perpendicular a la carga."""
+        Px, Py, *_ = self._load_geometry()
+        Fx, Fy = info["Fx_sum"], info["Fy_sum"]
+        return abs(Fx * Py - Fy * Px) <= rtol * sqrt(Fx * Fx + Fy * Fy)
 
     # ------------------------------------------------------------------
     def solve(
@@ -378,8 +384,9 @@ class BoltGroupICR:
             - "newton2d": fuerza Newton 2D (scipy.optimize.fsolve).
               Si no converge, cae silenciosamente a bisección.
             - "auto" (default): usa bisección si la carga está alineada
-              con un eje cardinal (0°/90°); de lo contrario Newton 2D,
-              con bisección como fallback silencioso.
+              con un eje cardinal (0°/90°) y el resultado está en equilibrio
+              (grupo simétrico); si no lo está, Newton 2D sin fallback.
+              Con carga oblicua, Newton 2D con bisección como fallback.
 
         Caso degenerado: si ex_mm ≈ 0 y la carga está en el centroide, el
         IC está en infinito y la capacidad es Pn = N · Rult (cortante puro).
@@ -432,6 +439,12 @@ class BoltGroupICR:
                 if alt is not None:
                     solver_used = "newton2d_fallback"
                     result = alt
+            elif solver == "auto" and not self._sin_resultante_transversal(result[3]):
+                # Grupo asimétrico respecto a la carga: el IC no está en la perpendicular por el
+                # centroide y la bisección deja una resultante transversal sin equilibrar (C
+                # hasta un 4 % alto en una L). Aquí no se vuelve a la bisección si Newton falla.
+                solver_used = "newton2d"
+                result = self._solve_ic_newton2d(tol=tol, max_iter=max_iter)
         else:
             solver_used = "newton2d"
             result = self._solve_ic_newton2d(tol=tol, max_iter=max_iter)

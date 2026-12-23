@@ -2,7 +2,7 @@
 
 `codes.nsr10_f2.design_bolt_nsr10(NSR10BoltInput(grade, diameter_mm, thread_condition))`,
 `design_fillet_weld_nsr10(NSR10FilletWeldInput(leg, L, FEXX, ángulo))` y `design_block_shear_nsr10`.
-NSR-10 se basa en AISC 360-05; este módulo usa los valores de AISC 360-10 y posteriores (límite declarado).
+Las resistencias nominales de los pernos son las de la Tabla F.2.10.3-2 de NSR-10.
 
 Ejecutar:  python examples/nsr10_f2_colombia_bolts_fillet_weld_block_shear_compared_with_aisc_360_22.py
 """
@@ -30,11 +30,10 @@ def main() -> None:
         a = FilletWeld(8.0, 150.0, "E70", "AISC", theta=ang).aisc_strength() / 1e3
         print(f"  θ = {ang:4.0f}° → NSR-10 φRn = {w.Rd_kN:6.1f} kN, AISC 360-22 {a:6.1f} kN")
     r = design_bolt_nsr10(NSR10BoltInput("A325", 19.05, "X"))
-    print(f"\nLa rosca excluida usa Fnv = 0,563·Fu ({0.563 * 825:.0f} MPa en A325) en vez de la Tabla J3.2 (468,8 MPa, 68 ksi); de ahí la diferencia en las filas -X. "
+    print(f"\nLa Tabla F.2.10.3-2 da {BOLT_GRADES_NSR10['A325']['Fnv_X'] / 1e6:.0f} MPa para A325-X frente a 468,8 MPa (68 ksi) de AISC 360-22; de ahí la diferencia en esa fila. "
           f"El A490-N de la tabla NSR del módulo tiene {BOLT_GRADES_NSR10['A490']['Fnv_N'] / 1e6:.0f} MPa frente a 468,8 MPa (68 ksi) de AISC 360-22.")
     print(f"Las notas del resultado dicen: {r.notes[0]}")
-    print("NSR-10 F.2 sigue a AISC 360-05, donde el A325-N tenía 48 ksi (330 MPa); el módulo usa 372 MPa (54 ksi, AISC 360-10). "
-          "Si el proyecto exige la edición literal de NSR-10, comprueba las resistencias nominales de pernos de F.2.10.3 antes de usar estos valores.")
+    print("Los valores de los pernos son los de NSR-10; el filete y el bloque de cortante siguen a AISC 360 y no se han contrastado con el texto de NSR-10.")
 
 
 if __name__ == "__main__":

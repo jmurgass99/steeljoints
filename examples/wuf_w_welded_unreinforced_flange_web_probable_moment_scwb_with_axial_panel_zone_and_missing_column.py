@@ -23,15 +23,15 @@ def main() -> None:
     print("\nNotas con Pu = 2000 kN:")
     for n in r.notes:
         print(f"  · {n}")
-    mpr = 1.15 * 1.1 * 345 * 3.67e6 / 1e6
-    print(f"  A mano: Mpr = 1,15·1,1·345·3,67e6 = {mpr:.0f} kN·m; M*pb = Mpr + Vpr·dc/2 = {mpr:.0f} + {r.V_pr_kN:.0f}·0,2 = {mpr + r.V_pr_kN * 0.2:.0f} kN·m; "
+    mpr = 1.4 * 1.1 * 345 * 3.67e6 / 1e6
+    print(f"  A mano: Mpr = 1,4·1,1·345·3,67e6 = {mpr:.0f} kN·m; M*pb = Mpr + Vpr·dc/2 = {mpr:.0f} + {r.V_pr_kN:.0f}·0,2 = {mpr + r.V_pr_kN * 0.2:.0f} kN·m; "
           f"SCWB = Zc·Fyc·(1 − Pu/Py)/M*pb = {5.5e6 * 345 * (1 - 2000 / 7000) / 1e6 / (mpr + r.V_pr_kN * 0.2):.2f} (un pilar y una viga; en un nudo interior con dos pilares y dos vigas el cociente es el mismo)")
     sin = design_wuf(WUFInput(**BEAM, Mu_demand_kNm=1000.0))
     print(f"\nSin pilar declarado: estado {sin.calculation_status.value}, scwb_ratio {sin.scwb_ratio}, faltan {getattr(sin, 'missing_inputs', None)}")
     old = design_wuf_w(WUFWInput(beam_Zx_mm3=3.67e6, beam_db_mm=612.0, beam_bf_mm=229.0, beam_tf_mm=19.6, beam_tw_mm=11.9,
                                  column_Zx_mm3=5.5e6, column_Pu_kN=2000.0, column_Ag_mm2=7000e3 / 345.0, column_dc_mm=400.0), beam_length_m=7.0)
     print(f"design_wuf_w (simplificado): Mpr {old.Mpr_kNm:.0f} kN·m, Vu {old.Vu_kN:.0f} kN, compacta {old.is_compact_per_AISC341}, SCWB {old.scwb_ratio:.2f}")
-    print(f"\nCon este pilar fallan la zona de panel (DCR {r.pz_DCR:.2f}) y, en cuanto el axil pasa de cero, el pilar fuerte–viga débil. Hace falta chapa de refuerzo "
+    print(f"\nCon este pilar fallan la zona de panel (DCR {r.pz_DCR:.2f}) y el pilar fuerte–viga débil, incluso sin axil. Hace falta chapa de refuerzo "
           "(ver el caso de zona de panel) y un pilar con más módulo plástico. Sin pilar, el servicio no inventa uno: el veredicto queda NO_CALCULADO. "
           "Hasta la versión 1.1 el servicio dividía por Zb·Fyb nominal y daba SCWB 1,07 (cumple) en este mismo nudo.")
 

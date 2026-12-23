@@ -2,8 +2,8 @@
 
 Recibe lista de demandas (M_Ed, V_Ed) por viga (tipicamente del envelope
 de un pushover N2 o IDA), itera sobre las conexiones RBS definidas y verifica
-que la capacidad probable de la rotula plastica cumpla con la demanda
-amplificada por capacity design.
+la demanda contra 0,9 Fy Z_RBS y el momento probable en la cara de la columna
+contra phi_d Mpe (mismas comprobaciones que `services.rbs`).
 
 Cliente seismodyn duck-typed: la demanda llega como dataclass simple,
 no se importa seismodyn directamente.
@@ -62,14 +62,16 @@ class ConnectionCheckRow:
     """Una fila del reporte: una conexion vs su demanda."""
     beam_id: str
     M_demand_kNm: float | None        # None: la viga no tiene demanda en el analisis
-    M_pr_capacity_kNm: float | None   # None: la geometria RBS no es evaluable
-    utilization_ratio: float | None   # |M_demand| / M_pr; None sin demanda evaluable
+    M_pr_capacity_kNm: float | None   # momento probable (no es una resistencia); None: no evaluable
+    utilization_ratio: float | None   # |M_demand| / (0,9 Fy Z_RBS); None sin demanda evaluable
     is_safe: bool                     # == calculation_status is CALCULADO_CUMPLE
     geometry_ok: bool
     notes: list[str] = field(default_factory=list)
     # Veredicto canonico (closed-by-default). Nace NO_CALCULADO.
     calculation_status: CalculationStatus = CalculationStatus.NO_CALCULADO
     missing_inputs: list[str] = field(default_factory=list)
+    phi_Mn_RBS_kNm: float | None = None   # 0,9 Fy Z_RBS
+    DCR_face: float | None = None         # M_f / (Ry Fy Zx)
 
 
 @dataclass
@@ -87,6 +89,12 @@ class BridgeReport:
     n_sin_veredicto: int = 0
 
 
+def _resistencias(conn: RBSConnectionDefinition, rbs: RBSDesignResult) -> tuple[float, float]:
+    """(0,9 Fy Z_RBS [kN.m], M_f / (Ry Fy Zx))."""
+    return (0.90 * conn.Fy * rbs.Z_RBS_mm3 / 1e6,
+            rbs.M_f_kNm / (conn.Ry * conn.Fy * conn.beam_Z_x / 1e6))
+
+
 def verify_connections_vs_demand(connections: list[RBSConnectionDefinition], demands: list[BeamDynamicDemand],
                                      safety_margin: float = 1.0):
     """Verifica una lista de conexiones contra una lista de demandas.
@@ -95,7 +103,7 @@ def verify_connections_vs_demand(connections: list[RBSConnectionDefinition], dem
         connections: iterable[RBSConnectionDefinition]
         demands: iterable[BeamDynamicDemand]
         safety_margin: multiplicador adicional sobre la capacidad (1.0 = solo
-            el factor de Cpr*Ry del calculo RBS).
+            el 0,9 de la resistencia de diseno).
 
     Returns:
         BridgeReport con detalle fila a fila y resumen.
@@ -149,13 +157,16 @@ def verify_connections_vs_demand(connections: list[RBSConnectionDefinition], dem
             _sin_geometria(d.beam_id, d.M_Ed_kNm, exc)
             continue
 
-        capacity_with_margin = rbs.M_pr_kNm / safety_margin
+        # M_pr es demanda por capacidad: compararla con M_Ed aprobaba momentos por encima
+        # de la resistencia de la seccion reducida (1,15·1,1/0,9 = 1,41 veces).
+        phi_Mn, dcr_face = _resistencias(conn, rbs)
+        capacity_with_margin = phi_Mn / safety_margin
         capacidad_ok = capacity_with_margin > 0
         dem = clasificar_momento(d.M_Ed_kNm, nombre=f"M_Ed_kNm[{d.beam_id}]")
         missing_inputs: list[str] = [] if dem.presente else [dem.motivo]
         if not capacidad_ok:
             missing_inputs.append(
-                f"M_pr = {rbs.M_pr_kNm:.1f} kN.m no es una capacidad positiva")
+                f"phi Mn = {phi_Mn:.1f} kN.m no es una capacidad positiva")
 
         if dem.es_evaluable and capacidad_ok:
             util: float | None = dem.magnitud / capacity_with_margin
@@ -180,6 +191,8 @@ def verify_connections_vs_demand(connections: list[RBSConnectionDefinition], dem
             reinforcement_present=True,
             unsupported_calc=not rbs.is_geometry_ok,
         )
+        if rbs.is_geometry_ok and dcr_face > 1.0:
+            status = CalculationStatus.CALCULADO_FALLA    # fallo probado, con o sin demanda
         is_safe = status is CalculationStatus.CALCULADO_CUMPLE
         util_publicado = util if (util is not None and math.isfinite(util)) else None
 
@@ -190,7 +203,8 @@ def verify_connections_vs_demand(connections: list[RBSConnectionDefinition], dem
         else:
             veredicto_txt = f"SIN VEREDICTO ({status})"
         notes = [
-            f"M_Ed = {d.M_Ed_kNm!r} vs M_pr = {rbs.M_pr_kNm:.1f} kN.m",
+            f"M_Ed = {d.M_Ed_kNm!r} vs phi Mn = {phi_Mn:.1f} kN.m (M_pr = {rbs.M_pr_kNm:.1f})",
+            f"M_f / phi_d Mpe = {dcr_face:.3f} (cara de columna)",
             (f"Utilization = {util_publicado * 100:.1f}% ({veredicto_txt})"
              if util_publicado is not None else f"Utilization = n/a ({veredicto_txt})"),
             f"safety_margin extra aplicado = {safety_margin}",
@@ -211,6 +225,8 @@ def verify_connections_vs_demand(connections: list[RBSConnectionDefinition], dem
             notes=notes,
             calculation_status=status,
             missing_inputs=missing_inputs,
+            phi_Mn_RBS_kNm=phi_Mn,
+            DCR_face=dcr_face,
         )
         report.rows.append(row)
         report.n_total += 1
@@ -247,6 +263,8 @@ def verify_connections_vs_demand(connections: list[RBSConnectionDefinition], dem
             beam_id=conn.beam_id,
             M_demand_kNm=None,
             M_pr_capacity_kNm=rbs.M_pr_kNm,
+            phi_Mn_RBS_kNm=_resistencias(conn, rbs)[0],
+            DCR_face=_resistencias(conn, rbs)[1],
             utilization_ratio=None,
             is_safe=False,
             geometry_ok=rbs.is_geometry_ok,

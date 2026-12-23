@@ -1,5 +1,19 @@
 # Changelog
 
+## Sin publicar
+
+### Corregido (del lado inseguro: revisar cálculos hechos con 1.2.0 o anteriores)
+- `services.rbs`: el DCR era |Mu|/M_f, y M_f es la demanda que la rótula manda a la cara de la columna, no una resistencia. Una W610 × 125 aprobaba 1300 kN·m con Fy·Zx = 1266. Ahora DCR = |Mu|/(0,9·Fy·Z_RBS), y se comprueba Mf ≤ φd·Mpe (`DCR_face`), que da CALCULADO_FALLA por sí sola. Mismo cambio en `integration.seismodyn_bridge`, que comparaba con M_pr.
+- `services.wuf` y `wuf_w`: Cpr = 1,4 (AISC 358-16, WUF-W) en vez de 1,15; el DCR usa 0,9·Fy·Zx en vez de M_pr. Sube un 22 % la demanda sobre SCWB y zona de panel.
+- `splice_design.SpliceConnection.evaluate_bolt_group`: Ip contaba pernos dos veces y las ordenadas no eran las del grupo; la fuerza del perno crítico salía entre 1,6 y 2 veces menor (4 pernos, 400 kN: 131 → 267 kN). Rechaza un número impar de pernos y acepta `eccentricity`.
+- `BasePlate.required_thickness`: X dividía por 0,9·Fy de la placa en vez de la presión admisible del hormigón (DG1); λn' salía bajo y el espesor hasta la mitad (13,9 → 26,1 mm).
+- `EndPlate.weld_check`: el filete del alma, longitudinal al cortante, usaba θ = 90° (+50 %).
+- `EndPlate(seismic=True)` sin `Zx` se calculaba como estática sin avisar; ahora lanza `ConfigurationError`.
+- `BoltGroupICR` con `solver="auto"` y grupo asimétrico: el resultado no estaba en equilibrio (C hasta un 4 % alto); ahora usa Newton 2D, que necesita el extra `numeric`.
+- `codes.nsr10_f2`: con rosca excluida usaba 0,563·Fu; ahora la Tabla F.2.10.3-2 (A307 188, A325-X 457, A490-X 579 MPa).
+- Extra `memos`: `handcalcs<2`, porque la 2.x quitó `handcalcs.decorator`. Sin handcalcs, `memos.rbs_aisc358` y el puente con seismodyn calculan igual, sin texto LaTeX.
+- `docs/LIMITACIONES.md` afirmaba que NSR-10 usa 48 ksi para A325-N; la norma da 372 MPa.
+
 ## 1.2.0 — 2026-11-01
 
 ### Corregido

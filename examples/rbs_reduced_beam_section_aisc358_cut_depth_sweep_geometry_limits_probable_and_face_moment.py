@@ -31,7 +31,7 @@ def main() -> None:
     print(f"A mano con c = 45 mm: Z_RBS = {ZX:.3g} − 2·45·{TF}·({D:.0f} − {TF}) = {zr:.4g} mm³; Mpr = 1,15·1,1·345·Z_RBS = {1.15 * 1.1 * 345 * zr / 1e6:.0f} kN·m")
     texto, m = rbs_aisc358_memo(beam_d=D, beam_bf=BF, beam_tf=TF, beam_Z_x=ZX, a=a, b=b, c=45.0, L_clear=7.0, wu=30.0)
     print(f"Memoria rbs_aisc358_memo con c = 45 mm: Mpr = {m.M_pr_kNm:.0f} kN·m, Mf = {m.M_f_kNm:.0f} kN·m; devuelve (texto de {len(texto)} caracteres, resultado).")
-    print("El estado CALCULADO_* compara la demanda Mu = 900 kN·m con la capacidad; la comprobación de la cara del pilar (Mf ≤ φd·Mpe) es la columna Mf/φdMpe.")
+    print("El estado CALCULADO_* reúne dos comprobaciones: Mu = 900 kN·m (en la cara del pilar) contra 0,9·Fy·Z_RBS, del lado seguro porque el momento en el centro del corte es menor, y Mf ≤ φd·Mpe, la columna Mf/φdMpe.")
 
 
 if __name__ == "__main__":

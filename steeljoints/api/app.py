@@ -299,6 +299,8 @@ def api_rbs(payload: RBSPayload):
         res = rbs.design_rbs(rbs.RBSInput(**payload.model_dump()))
         return {"Z_RBS_mm3": res.Z_RBS_mm3, "M_pr_kNm": res.M_pr_kNm,
                 "V_pr_kN": res.V_pr_kN, "M_f_kNm": res.M_f_kNm,
+                "phi_Mn_RBS_kNm": res.phi_Mn_RBS_kNm, "Mpe_kNm": res.Mpe_kNm,
+                "DCR_face": res.DCR_face,
                 "DCR": res.DCR, "status": res.status,
                 "calculation_status": str(res.calculation_status),
                 "missing_inputs": list(res.missing_inputs),
@@ -314,7 +316,7 @@ def api_wuf(payload: WUFPayload):
         return {"M_pr_kNm": res.M_pr_kNm, "V_pr_kN": res.V_pr_kN,
                 "is_compact": res.is_compact, "scwb_ratio": res.scwb_ratio,
                 "pz_Vn_kN": res.pz_Vn_kN, "pz_DCR": res.pz_DCR,
-                "weld_capacity_kN": res.weld_capacity_kN,
+                "weld_capacity_kN": res.weld_capacity_kN, "phi_Mn_kNm": res.phi_Mn_kNm,
                 "DCR": res.DCR, "status": res.status,
                 "calculation_status": str(res.calculation_status),
                 "missing_inputs": list(res.missing_inputs),
