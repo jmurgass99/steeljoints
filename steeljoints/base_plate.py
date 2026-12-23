@@ -110,11 +110,12 @@ class BasePlate:
         fp = self.bearing_pressure()
         m = (self.plate_N - 0.95 * self.column_d) / 2
         n = (self.plate_B - 0.80 * self.column_bf) / 2
-        # Lambda·n' (AISC DG1 Eq. 3.3.4a)
+        # Lambda·n' (AISC DG1 §3.1.2): X = 4·d·bf/(d+bf)² · Pu/(φc·Pp). El denominador es la
+        # presión admisible del HORMIGÓN; hasta la versión 1.2 era 0,9·Fy de la placa.
         X_num = 4 * self.column_d * self.column_bf * fp
-        X_den = (self.column_d + self.column_bf)**2 * 0.9 * self.plate_Fy
-        X = min(X_num / X_den, 1.0) if X_den > 0 else 0
-        lam = 2 * sqrt(X) / (1 + sqrt(1 - X)) if X < 1 else 1.0
+        X_den = (self.column_d + self.column_bf)**2 * 0.65 * self.Fp_max
+        X = min(X_num / X_den, 1.0) if X_den > 0 else 1.0
+        lam = min(2 * sqrt(X) / (1 + sqrt(1 - X)), 1.0)
         n_prime = sqrt(self.column_d * self.column_bf) / 4
         l_crit = max(abs(m), abs(n), lam * n_prime)
         tp_req = l_crit * sqrt(2 * fp / (0.9 * self.plate_Fy))

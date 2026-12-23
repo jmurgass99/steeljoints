@@ -7,14 +7,20 @@ amplificada (capacity design).
 from __future__ import annotations
 import math
 from dataclasses import dataclass, field
+from functools import wraps
 
 try:
     from handcalcs.decorator import handcalc
     _HAS_HANDCALCS = True
-except ImportError:
+except ImportError:  # sin handcalcs, o handcalcs 2.x, que quitó handcalcs.decorator
     _HAS_HANDCALCS = False
     def handcalc(*args, **kwargs):
-        def deco(f): return f
+        # Mismo contrato que handcalcs: (latex, resultado). Sin texto, pero con los números.
+        def deco(f):
+            @wraps(f)
+            def sin_latex(*a, **k):
+                return "", f(*a, **k)
+            return sin_latex
         return deco
 
 

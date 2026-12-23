@@ -34,14 +34,17 @@ class RBSResult:
     Z_RBS_mm3: float          # modulo plastico reducido
     M_pr_kNm: float           # momento probable en rotula plastica
     V_pr_kN: float            # cortante probable en rotula plastica
-    M_f_kNm: float            # momento en cara de columna
-    DCR: float | None         # |Mu| / M_f; None si no hay demanda evaluable
+    M_f_kNm: float            # momento probable en cara de columna (es una DEMANDA)
+    DCR: float | None         # |Mu| / (0,9 Fy Z_RBS); None si no hay demanda evaluable
     status: str               # "OK" | "NG" | "UNKNOWN" (heredado; sigue al canonico)
     is_geometry_ok: bool      # cumple limites a, b, c AISC 358 s5.8
     notes: list[str] = field(default_factory=list)
     # Veredicto canonico (Proof Obligation closed-by-default). Nace NO_CALCULADO.
     calculation_status: CalculationStatus = CalculationStatus.NO_CALCULADO
     missing_inputs: list[str] = field(default_factory=list)
+    phi_Mn_RBS_kNm: float = 0.0   # 0,9 Fy Z_RBS, resistencia de diseno de la seccion reducida
+    Mpe_kNm: float = 0.0          # Ry Fy Zx, capacidad en cara de columna (phi_d = 1,0)
+    DCR_face: float | None = None # M_f / (phi_d Mpe)
 
 
 def design_rbs(inp: RBSInput) -> RBSResult:
@@ -51,7 +54,15 @@ def design_rbs(inp: RBSInput) -> RBSResult:
     M_pr  = C_pr * R_y * F_y * Z_RBS       C_pr = 1.15
     V_pr  = 2*M_pr / L_h + wu*L_clear/2
     M_f   = M_pr + V_pr * S_h
-    DCR   = |Mu| / M_f                    solo con demanda finita y no nula
+    DCR   = |Mu| / (0,9 F_y Z_RBS)        solo con demanda finita y no nula
+    DCR_face = M_f / (phi_d R_y F_y Z_x)   phi_d = 1,0
+
+    M_f es la demanda por capacidad que la rotula manda a la cara de la columna, no
+    una resistencia. Hasta la version 1.2 el DCR era |Mu| / M_f: aprobaba demandas por
+    encima del momento plastico de la viga, y un M_f mayor (peor) bajaba el DCR.
+    El DCR compara Mu, sea cual sea la seccion donde se haya calculado, con la seccion
+    reducida: con Mu en la cara de la columna queda del lado seguro. Solo plastificacion;
+    el pandeo lateral no se comprueba. DCR_face > 1 es CALCULADO_FALLA aunque falte Mu.
 
     Estados de la demanda (contrato AC-03, ver `_demanda.clasificar_momento`):
     MISSING y ZERO -> NO_CALCULADO con el motivo en `missing_inputs`;
@@ -101,6 +112,11 @@ def design_rbs(inp: RBSInput) -> RBSResult:
     # Momento en cara de columna
     M_f_kNm = M_pr_kNm + V_pr_kN * (S_h_mm / 1000.0)
 
+    # Resistencias: seccion reducida (AISC 360 F2.1) y cara de columna (AISC 358, Mf <= phi_d Mpe)
+    phi_Mn_RBS_kNm = 0.90 * inp.Fy_MPa * Z_RBS / 1e6
+    Mpe_kNm = inp.Ry * inp.Fy_MPa * inp.Zx_mm3 / 1e6
+    DCR_face = M_f_kNm / Mpe_kNm
+
     # Verificacion geometria AISC 358 s5.8.1
     a_min, a_max = 0.5 * inp.bf_mm, 0.75 * inp.bf_mm
     b_min, b_max = 0.65 * inp.d_mm, 0.85 * inp.d_mm
@@ -114,16 +130,16 @@ def design_rbs(inp: RBSInput) -> RBSResult:
     # ------- DCR: estado de la demanda declarado junto al calculo -------
     dem = clasificar_momento(inp.Mu_demand_kNm, nombre="Mu_demand_kNm")
     missing_inputs: list[str] = [] if dem.presente else [dem.motivo]
-    capacidad_ok = M_f_kNm > 0.0
+    capacidad_ok = phi_Mn_RBS_kNm > 0.0
     if dem.es_evaluable and capacidad_ok:
-        util: float | None = dem.magnitud / M_f_kNm
+        util: float | None = dem.magnitud / phi_Mn_RBS_kNm
         DCR: float | None = util
     elif dem.estado == "INVALID":
         util, DCR = float("nan"), None      # no finito -> REQUIERE_REVISION
     else:
         util, DCR = None, None
     if not capacidad_ok:
-        missing_inputs.append(f"M_f = {M_f_kNm:.1f} kN.m no es una capacidad positiva")
+        missing_inputs.append(f"phi Mn (RBS) = {phi_Mn_RBS_kNm:.1f} kN.m no es una capacidad positiva")
 
     # Proof Obligation closed-by-default. `reinforcement_present=True` esta
     # documentado: una conexion de acero no toma armadura como input, asi que no
@@ -140,6 +156,9 @@ def design_rbs(inp: RBSInput) -> RBSResult:
         reinforcement_present=True,
         unsupported_calc=not is_geometry_ok,
     )
+    if is_geometry_ok and DCR_face > 1.0:
+        # Fallo probado de la conexion, con o sin demanda externa (mismo criterio que WUF-W).
+        calculation_status = CalculationStatus.CALCULADO_FALLA
     status = estado_heredado(calculation_status)
 
     sin_veredicto = list(missing_inputs)
@@ -149,7 +168,9 @@ def design_rbs(inp: RBSInput) -> RBSResult:
         f"Z_RBS = {Z_RBS:.0f} mm3 ({Z_RBS / inp.Zx_mm3 * 100:.1f}% Z_x)",
         f"M_pr = {M_pr_kNm:.1f} kN.m (C_pr={C_pr}, Ry={inp.Ry})",
         f"V_pr = {V_pr_kN:.1f} kN",
-        f"M_f (cara columna) = {M_f_kNm:.1f} kN.m",
+        f"M_f (cara columna) = {M_f_kNm:.1f} kN.m vs phi_d Mpe = {Mpe_kNm:.1f} kN.m, "
+        f"DCR = {DCR_face:.3f} " + ("OK" if DCR_face <= 1.0 else "NO CUMPLE: aumentar c"),
+        f"phi Mn (seccion reducida, 0,9 Fy Z_RBS) = {phi_Mn_RBS_kNm:.1f} kN.m",
         "Geometria s5.8.1: " + ("OK" if is_geometry_ok else
                                 "FUERA DE LIMITES (fuera del alcance de la precalificacion)"),
         *nota_de_signo(dem, nombre="Mu_demand_kNm"),
@@ -167,4 +188,7 @@ def design_rbs(inp: RBSInput) -> RBSResult:
         notes=notes,
         calculation_status=calculation_status,
         missing_inputs=missing_inputs,
+        phi_Mn_RBS_kNm=phi_Mn_RBS_kNm,
+        Mpe_kNm=Mpe_kNm,
+        DCR_face=DCR_face,
     )

@@ -36,7 +36,8 @@ class ClipAngle:
     bolt_grade : str           e.g. 'A325'
     bolt_spacing : float       espaciamiento vertical [mm] (típ. 75)
     edge_dist_v : float        distancia al borde vertical del ángulo [mm]
-    edge_dist_h : float        distancia al borde horizontal (gage) [mm]
+    edge_dist_h : float        distancia horizontal del eje de pernos al BORDE LIBRE
+                               del ala (Leh), no el gramil desde el talón [mm]
     angle_thickness : float    t del ángulo [mm]
     angle_leg : float          longitud del lado del ángulo [mm]
     beam_tw : float            espesor del alma de la viga [mm]
@@ -154,12 +155,16 @@ class ClipAngle:
                 "is_ok": util <= 1.0}
 
     def angle_block_shear(self) -> dict:
-        """Block shear en cada ángulo (suma de los 2)."""
+        """Block shear en cada ángulo (suma de los 2): rotura del eje de pernos al borde libre.
+
+        Ant = (Leh − dh/2)·t, igual que ``ShearTab.plate_block_shear``. Hasta la versión 1.2 se
+        medía hacia el talón (angle_leg − Leh − dh/2) y crecía con la longitud del ala.
+        """
         dh = self.bolt_diameter + 2.0
         t = self.angle_thickness
         Agv = (self.angle_height - self.edge_dist_v) * t
         Anv = Agv - (self.n_bolts - 0.5) * dh * t
-        Ant = (self.angle_leg - self.edge_dist_h - dh / 2) * t
+        Ant = max(0.0, self.edge_dist_h - dh / 2) * t
         r = block_shear_strength(Agv, Anv, Ant, self.Fy_angle, self.Fu_angle,
                                  Ubs=1.0, code="AISC")
         phi_Rn = 2 * r["phi_Rn_N"]

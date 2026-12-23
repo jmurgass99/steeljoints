@@ -24,11 +24,11 @@ def main() -> None:
     ]
     rep = verify_connections_vs_demand(conns, dem)
     print(f"{rep.n_total} uniones: {rep.n_safe} seguras, {rep.n_unsafe} que no cumplen, {rep.n_sin_veredicto} sin veredicto, {rep.n_geometry_violations} con geometría fuera de §5.8")
-    print(f"  {'viga':6} {'M demanda':>9} {'Mpr':>7} {'util.':>6} {'geometría':>9} {'estado':>18}")
+    print(f"  {'viga':6} {'M demanda':>9} {'φMn':>7} {'util.':>6} {'geometría':>9} {'estado':>18}")
     for r in rep.rows:
         u = "—" if r.utilization_ratio is None else f"{r.utilization_ratio:.3f}"
         m = "—" if r.M_demand_kNm is None else f"{r.M_demand_kNm:.0f}"
-        cap = "—" if r.M_pr_capacity_kNm is None else f"{r.M_pr_capacity_kNm:.0f}"
+        cap = "—" if r.phi_Mn_RBS_kNm is None else f"{r.phi_Mn_RBS_kNm:.0f}"
         print(f"  {r.beam_id:6} {m:>9} {cap:>7} {u:>6} {'OK' if r.geometry_ok else 'fuera':>9} {r.calculation_status.value:>18}")
     print(f"  Viga crítica: {rep.critical_beam} (utilización {rep.max_utilization:.3f})")
     for r in rep.rows:

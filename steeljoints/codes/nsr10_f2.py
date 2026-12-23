@@ -59,12 +59,12 @@ PHI_SOLDADURA       = PHI_WELD
 
 
 # ---------------------------------------------------------------------------
-# Tabla de pernos NSR-10 (corresponden a AISC). Unidades SI: Pa, Pa.
+# NSR-10, Tabla F.2.10.3-2 (texto oficial). Unidades SI: Pa.
 # ---------------------------------------------------------------------------
 BOLT_GRADES_NSR10 = {
-    "A307": {"Fu": 414e6, "Fnv_N": 188e6, "Fnt": 310e6},
-    "A325": {"Fu": 825e6, "Fnv_N": 372e6, "Fnt": 620e6},
-    "A490": {"Fu": 1035e6, "Fnv_N": 457e6, "Fnt": 780e6},
+    "A307": {"Fu": 414e6, "Fnv_N": 188e6, "Fnv_X": 188e6, "Fnt": 310e6},
+    "A325": {"Fu": 825e6, "Fnv_N": 372e6, "Fnv_X": 457e6, "Fnt": 620e6},
+    "A490": {"Fu": 1035e6, "Fnv_N": 457e6, "Fnv_X": 579e6, "Fnt": 780e6},
 }
 
 
@@ -104,11 +104,10 @@ def design_bolt_nsr10(inp: NSR10BoltInput) -> NSR10BoltResult:
     grade = BOLT_GRADES_NSR10[inp.grade]
     Ab = math.pi * (inp.diameter_mm / 1000) ** 2 / 4
     # Cortante NSR-10 F.2.10.3.6: Rn = Fnv * Ab
-    # Para rosca excluida usar Fnv del orden 0.563·Fu (similar AISC)
     if inp.thread_condition.upper() == "N":
         Fnv = grade["Fnv_N"]
     else:
-        Fnv = 0.563 * grade["Fu"]
+        Fnv = grade["Fnv_X"]
     Fnt = grade["Fnt"]
     Rn_shear = Fnv * Ab
     Rn_tension = Fnt * Ab

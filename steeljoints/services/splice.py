@@ -15,6 +15,8 @@ class SpliceInput:
     pitch_mm: float = 75.0
     gauge_mm: float = 100.0
     bolt_capacity_kN: float = 80.0
+    # Distancia del cortante al centroide del grupo. None: se supone 1,5·paso, que no viene de norma.
+    eccentricity_mm: float | None = None
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,7 @@ def design_splice(inp: SpliceInput) -> SpliceResult:
             DCR=dcr_flange,
             notes=[
                 f"Mn = {Mn/1e3:.1f} kN*m (brazo d = {inp.beam_depth_mm:.0f} mm, Fy = {inp.Fy_MPa:.0f} MPa), DCR = {dcr_flange:.2f}",
+                *([f"Vu = {inp.Vu_kN:.1f} kN no comprobado: indica n_bolts_web"] if inp.Vu_kN else []),
             ],
             bolt_demand_max_kN=0.0,
             bolt_dcr=0.0,
@@ -54,6 +57,7 @@ def design_splice(inp: SpliceInput) -> SpliceResult:
         pitch=inp.pitch_mm,
         gauge=inp.gauge_mm,
         bolt_capacity=inp.bolt_capacity_kN,
+        eccentricity=inp.eccentricity_mm,
     )
     bolt_dcr = bolt_res["utilization"]
     dcr = max(dcr_flange, bolt_dcr)
@@ -63,6 +67,8 @@ def design_splice(inp: SpliceInput) -> SpliceResult:
         notes=[
             f"Mn = {Mn/1e3:.1f} kN*m (dcr_flange = {dcr_flange:.2f})",
             f"Grupo de {inp.n_bolts_web} pernos: R_max = {bolt_res['critical_bolt_force_kN']:.2f} kN vs {inp.bolt_capacity_kN:.1f} kN (dcr_bolt = {bolt_dcr:.2f})",
+            *([] if inp.eccentricity_mm is not None else
+              [f"Excentricidad supuesta e = 1,5·paso = {1.5 * inp.pitch_mm:.0f} mm, sin norma: indica eccentricity_mm"]),
         ],
         bolt_demand_max_kN=bolt_res["critical_bolt_force_kN"],
         bolt_dcr=bolt_dcr,

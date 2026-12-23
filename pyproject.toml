@@ -28,7 +28,7 @@ api = ["fastapi>=0.100", "uvicorn[standard]>=0.20", "httpx>=0.25", "pydantic>=2.
 dxf = ["ezdxf>=1.0"]
 numeric = ["scipy>=1.10"]
 test = ["pytest>=7.0", "pytest-cov>=4.0", "coverage>=7.0", "hypothesis>=6.0", "pytest-timeout>=2.1"]
-memos = ["handcalcs>=1.6", "forallpeople>=2.6"]
+memos = ["handcalcs>=1.6,<2", "forallpeople>=2.6"]
 
 [project.urls]
 Homepage = "https://github.com/jmurgass99/steeljoints"

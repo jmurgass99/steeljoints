@@ -2,7 +2,9 @@
 splice_design.py - Advanced Splice & Base Plate Hub
 """
 import math
-from typing import Dict, Any
+from typing import Optional
+
+from .exceptions import GeometryError
 
 class SpliceConnection:
     """
@@ -19,31 +21,33 @@ class SpliceConnection:
         self.V_Ed = V_Ed
         self.N_Ed = N_Ed
         
-    def evaluate_bolt_group(self, n_bolts_web: int, pitch: float, gauge: float, bolt_capacity: float) -> dict:
+    def evaluate_bolt_group(self, n_bolts_web: int, pitch: float, gauge: float, bolt_capacity: float,
+                            eccentricity: Optional[float] = None) -> dict:
         """
         Evaluate eccentric bolt group on the web splice using the elastic method.
+
+        Two vertical lines at +-gauge/2 with n_bolts_web/2 rows; each bolt counts once in
+        I_p = sum(x^2 + y^2). ``eccentricity`` [mm] is the distance from the shear to the
+        group centroid; without it, 1.5*pitch is ASSUMED, which comes from no code: give
+        the real one.
         """
         # Eccentricity of the shear force relative to centroid
-        e = pitch * 1.5 
-        M_ecc = self.V_Ed * e
+        if n_bolts_web < 2 or n_bolts_web % 2:
+            raise GeometryError(
+                f"n_bolts_web = {n_bolts_web}: two vertical lines need an even number >= 2")
+        if pitch <= 0 or gauge <= 0:
+            raise GeometryError("pitch and gauge must be positive")
+        e = pitch * 1.5 if eccentricity is None else eccentricity
+        M_ecc = abs(self.V_Ed) * abs(e)
         
-        # Simplified polar moment of inertia of the bolt group I_p = sum(x^2 + y^2)
-        # Assuming two vertical lines of bolts
-        I_p = 0.0
-        for i in range(n_bolts_web // 2):
-            y = (i + 0.5) * pitch if (n_bolts_web//2) % 2 == 0 else i * pitch
-            x = gauge / 2.0
-            I_p += 4 * (x**2 + y**2) # symmetry
-            
-        if I_p == 0:
-            I_p = 1.0 # prevent division by zero
-            
+        rows = n_bolts_web // 2
         x_max = gauge / 2.0
-        y_max = ((n_bolts_web // 4) - 0.5) * pitch
-        
+        y_max = (rows - 1) / 2.0 * pitch
+        I_p = sum(2.0 * (x_max**2 + ((i - (rows - 1) / 2.0) * pitch)**2) for i in range(rows))
+
         # Forces on the critical bolt
         F_x = (M_ecc * y_max) / I_p
-        F_y = (self.V_Ed / n_bolts_web) + (M_ecc * x_max) / I_p
+        F_y = (abs(self.V_Ed) / n_bolts_web) + (M_ecc * x_max) / I_p
         
         F_res = math.sqrt(F_x**2 + F_y**2)
         

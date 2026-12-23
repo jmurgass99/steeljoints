@@ -24,6 +24,7 @@ from math import sqrt, pi
 from typing import Any, Optional
 
 from . import catalog
+from .exceptions import ConfigurationError
 from .codes import aisc358
 
 
@@ -121,7 +122,10 @@ class EndPlate:
         self.Vu_N = self.Vu * 1000.0
 
         # If seismic, replace demand with Mpr (AISC 358 §2.4.3)
-        if self.seismic and self.Zx is not None:
+        if self.seismic and self.Zx is None:
+            raise ConfigurationError(
+                "seismic=True necesita Zx de la viga para Mpr; sin él la demanda sería la estática")
+        if self.seismic:
             self.Cpr_factor = aisc358.Cpr(self.beam_Fy, self.beam_Fu)
             self.Mpr_Nmm = aisc358.Mpr(self.Zx, self.beam_Fy, self.beam_Fu, self.Ry)
             self.Mu_Nmm = max(self.Mu_Nmm, self.Mpr_Nmm)
@@ -269,10 +273,10 @@ class EndPlate:
         T_demand = self.bolt_tension_demand() * 1000 * self.n_bolt_rows * 2
         util_flange = T_demand / phi_Rn_flange
 
-        # Web fillet weld both sides
+        # Web fillet weld both sides: cordón vertical con cortante vertical, θ = 0 (AISC 360 §J2.4)
         fw = FilletWeld(weld_size=weld_size,
                         length=self.beam_depth - 2 * self.beam_tf,
-                        electrode=str(FEXX), code=self.code, theta=90.0)
+                        electrode=str(FEXX), code=self.code, theta=0.0)
         phi_Rn_web = 2 * fw.aisc_strength()
         util_web = self.Vu_N / phi_Rn_web
 

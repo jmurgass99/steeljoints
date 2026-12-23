@@ -57,12 +57,13 @@ class WUFResult:
     pz_Vn_kN: float | None        # capacidad panel zone; None sin columna
     pz_DCR: float | None          # DCR panel zone; None sin columna
     weld_capacity_kN: float       # capacidad CJP soldadura ala
-    DCR: float | None             # |Mu| / M_pr; None sin demanda evaluable
+    DCR: float | None             # |Mu| / (0,9 Fy Zx); None sin demanda evaluable
     status: str                   # "OK" | "NG" | "UNKNOWN" (heredado; sigue al canonico)
     notes: list[str] = field(default_factory=list)
     # Veredicto canonico (Proof Obligation closed-by-default). Nace NO_CALCULADO.
     calculation_status: CalculationStatus = CalculationStatus.NO_CALCULADO
     missing_inputs: list[str] = field(default_factory=list)
+    phi_Mn_kNm: float = 0.0       # 0,9 Fy Zx, resistencia de diseno de la viga
 
 
 def _columna_declarada(inp: WUFInput) -> list[str]:
@@ -80,9 +81,15 @@ def _columna_declarada(inp: WUFInput) -> list[str]:
 def design_wuf(inp: WUFInput) -> WUFResult:
     """Diseno WUF-W segun AISC 358-22 s8.
 
-    M_pr = C_pr * R_y * F_y * Z_x      C_pr = 1.15
+    M_pr = C_pr * R_y * F_y * Z_x      C_pr = 1.4
     Verifica: compactness, SCWB (con axil), panel zone, soldadura CJP, y el DCR
-    de momento |Mu| / M_pr.
+    de momento |Mu| / (0,9 F_y Z_x). M_pr es la demanda por capacidad de la rotula, no
+    una resistencia: hasta la version 1.2 el DCR la usaba como tal. Solo plastificacion
+    (AISC 360 F2.1); el pandeo lateral no se comprueba.
+
+    C_pr = 1.4 es propio de WUF-W (AISC 358-16, capitulo 8), no el (Fy+Fu)/(2Fy) <= 1.2
+    general ni el 1.15 de A992 en RBS. Valor tomado de una fuente secundaria; el texto de
+    AISC 358-22 no se ha contrastado.
 
     Veredicto: CALCULADO_FALLA si CUALQUIER comprobacion evaluada falla, aunque
     otra no sea evaluable (un fallo probado es un hecho sobre la conexion).
@@ -97,7 +104,7 @@ def design_wuf(inp: WUFInput) -> WUFResult:
     if inp.beam_bf_mm <= 0 or inp.beam_tf_mm <= 0 or inp.beam_tw_mm <= 0:
         raise ValueError("beam_bf, beam_tf y beam_tw deben ser positivos")
 
-    C_pr = 1.15
+    C_pr = 1.4
     Ry = inp.Ry
 
     # ------- Momento probable (AISC 358 s8) -------
@@ -217,8 +224,9 @@ def design_wuf(inp: WUFInput) -> WUFResult:
     dem = clasificar_momento(inp.Mu_demand_kNm, nombre="Mu_demand_kNm")
     if not dem.presente:
         missing_inputs.append(dem.motivo)
-    if dem.es_evaluable and M_pr_kNm > 0:
-        util: float | None = dem.magnitud / M_pr_kNm
+    phi_Mn_kNm = 0.90 * inp.beam_Fy_MPa * inp.beam_Zx_mm3 / 1e6
+    if dem.es_evaluable and phi_Mn_kNm > 0:
+        util: float | None = dem.magnitud / phi_Mn_kNm
         DCR: float | None = util
         if DCR > 1.0:
             fallos.append(f"momento DCR {DCR:.2f}")
@@ -249,7 +257,7 @@ def design_wuf(inp: WUFInput) -> WUFResult:
             util if not revision else float("nan"),
             missing_inputs=missing_inputs,
             demand_present=dem.presente,
-            capacity_present=columna_ok and M_pr_kNm > 0,
+            capacity_present=columna_ok and phi_Mn_kNm > 0,
             analysis_executed=True,
             geometry_present=columna_ok,
             material_present=columna_ok,
@@ -260,6 +268,7 @@ def design_wuf(inp: WUFInput) -> WUFResult:
     notes.extend([
         f"M_pr = {M_pr_kNm:.1f} kN.m (C_pr={C_pr}, Ry={Ry})",
         f"V_pr = {V_pr_kN:.1f} kN",
+        f"phi Mn viga (0,9 Fy Zx) = {phi_Mn_kNm:.1f} kN.m",
         (f"Panel zone: phiVn={pz_Vn_kN:.1f} kN, DCR={pz_DCR:.2f}" if pz_DCR is not None
          else "Panel zone: no evaluable"),
         (f"SCWB ratio = {scwb_ratio:.2f}" if scwb_ratio is not None else "SCWB: no evaluable"),
@@ -283,4 +292,5 @@ def design_wuf(inp: WUFInput) -> WUFResult:
         notes=notes,
         calculation_status=calculation_status,
         missing_inputs=missing_inputs,
+        phi_Mn_kNm=phi_Mn_kNm,
     )
